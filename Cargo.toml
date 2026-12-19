@@ -1,0 +1,13 @@
+[package]
+name = "osat"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "A SAT solver for package dependency resolution that returns one solution, chosen by a preference order"
+repository = "https://github.com/platform-engineering-labs/osat"
+
+[dependencies]
+
+[dev-dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

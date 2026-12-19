@@ -1,0 +1,82 @@
+name: Release
+
+# Creates a GitHub release, and the git tag it names, from the main branch.
+# Started by hand: Actions -> Release -> Run workflow, with the version to release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version to release, as a semver tag: v1.2.3 or v1.2.3-rc.1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  # Nothing is tagged or published unless every check here passes.
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Releases are cut from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::run this workflow from the main branch, not ${{ github.ref_name }}"
+          exit 1
+      - name: The version is a semver tag
+        run: |
+          if ! [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a semver tag like v1.2.3 or v1.2.3-rc.1"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The tag does not exist yet
+        run: |
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::tag $VERSION already exists"
+            exit 1
+          fi
+      - name: Cargo.toml has the same version
+        run: |
+          crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "osat") | .version')
+          if [ "v$crate" != "$VERSION" ]; then
+            echo "::error::Cargo.toml says $crate but the release is $VERSION: set the version in Cargo.toml on main first"
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  # osat is a library: the release is the tag and its notes, with nothing to build.
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the tag and the release
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$VERSION" \
+            --target "${{ github.sha }}" \
+            --title "$VERSION" \
+            --generate-notes \
+            "${flags[@]}"
