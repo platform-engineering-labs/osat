@@ -12,6 +12,7 @@
 use std::collections::BTreeSet;
 
 use osat::{Limits, Lit, Outcome, Problem};
+use pelz::vectors::{self, Layout};
 use serde::{Deserialize, Serialize};
 
 const VECTORS: &str = "testdata/vectors/solve.json";
@@ -889,17 +890,12 @@ fn dimacs_round_trip() {
 
 #[test]
 fn vectors_on_disk() {
-    let text = std::fs::read_to_string(VECTORS)
-        .expect("run the regenerate_vectors test to create the vectors");
-    let on_disk: Vec<Case> = serde_json::from_str(&text).unwrap();
+    let on_disk: Vec<Case> = vectors::load(VECTORS);
     for case in &on_disk {
         assert_eq!(case.run(), case.expect, "{}", case.name);
     }
     // the committed file holds exactly the cases the code builds
-    assert!(
-        on_disk == cases(),
-        "testdata/vectors/solve.json is out of date; regenerate it"
-    );
+    vectors::assert_current(VECTORS, &on_disk, &cases());
 }
 
 #[test]
@@ -910,10 +906,5 @@ fn regenerate_vectors() {
         assert_eq!(case.run(), case.expect, "{}", case.name);
     }
     // One case per line, so a changed case is a changed line.
-    let lines: Vec<String> = cases
-        .iter()
-        .map(|case| serde_json::to_string(case).unwrap())
-        .collect();
-    std::fs::create_dir_all("testdata/vectors").unwrap();
-    std::fs::write(VECTORS, format!("[\n{}\n]\n", lines.join(",\n"))).unwrap();
+    vectors::write(VECTORS, &cases, Layout::Lines);
 }

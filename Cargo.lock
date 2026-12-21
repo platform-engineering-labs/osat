@@ -18,6 +18,16 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 name = "osat"
 version = "0.1.0"
 dependencies = [
+ "pelz",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pelz"
+version = "0.1.0"
+source = "git+https://github.com/platform-engineering-labs/pelz?tag=v0.1.0#77fdedb52694f4dab92f5273133699f3c2d64bbc"
+dependencies = [
  "serde",
  "serde_json",
 ]

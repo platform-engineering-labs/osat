@@ -3,6 +3,13 @@
 Notable changes to osat, newest first. Versions follow [semantic versioning](https://semver.org); while
 the version is 0.x, a minor release may change the API.
 
+## Unreleased
+
+No change to the library, which still has no dependencies.
+
+- The vector tests use the harness from [pelz](https://github.com/platform-engineering-labs/pelz),
+  as a test-only dependency. The vectors are unchanged.
+
 ## v0.1.0 - 2026-12-19
 
 The first release: a SAT solver for package dependency resolution, as a Rust library with no
