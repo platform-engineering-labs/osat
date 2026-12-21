@@ -1,6 +1,6 @@
 [package]
 name = "osat"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "Apache-2.0"
 description = "A SAT solver for package dependency resolution that returns one solution, chosen by a preference order"
