@@ -3,7 +3,7 @@
 Notable changes to osat, newest first. Versions follow [semantic versioning](https://semver.org); while
 the version is 0.x, a minor release may change the API.
 
-## Unreleased
+## v0.2.0 - 2026-12-22
 
 **A core is found another way, and may be another core.** The clauses that cannot hold together
 are found by dividing the clauses in two, again and again, and looking where they are. It was
