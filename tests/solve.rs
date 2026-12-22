@@ -244,6 +244,32 @@ impl Reference<'_> {
     }
 }
 
+/// The clauses among `among` that are needed for `given` and `among` to have
+/// no model, by the rule for the core: divide, and look where they are.
+fn find(
+    unsat: &mut dyn FnMut(&[usize]) -> bool,
+    given: &[usize],
+    check: bool,
+    among: &[usize],
+) -> Vec<usize> {
+    if check && unsat(given) {
+        return Vec::new();
+    }
+    if among.len() == 1 {
+        return among.to_vec();
+    }
+    let (first, rest) = among.split_at(among.len() / 2);
+    let of_rest = find(unsat, &[given, first].concat(), true, rest);
+    let mut needed = find(
+        unsat,
+        &[given, &of_rest[..]].concat(),
+        !of_rest.is_empty(),
+        first,
+    );
+    needed.extend(of_rest);
+    needed
+}
+
 /// The expected result of a valid case, from the reference code alone.
 fn expected(vars: u32, clauses: &[Vec<i64>], prefer: &[i64], max_decisions: Option<u64>) -> Expect {
     let order = full_order(vars, prefer);
@@ -281,31 +307,27 @@ fn expected(vars: u32, clauses: &[Vec<i64>], prefer: &[i64], max_decisions: Opti
         }
         Found::Unsat => {
             assert!(best.is_none_or(|best| best.is_none()));
-            let mut keep = vec![true; clauses.len()];
             let mut minimal = true;
-            for index in 0..clauses.len() {
-                keep[index] = false;
-                let rest = || {
-                    clauses
-                        .iter()
-                        .zip(&keep)
-                        .filter_map(|(c, &k)| k.then_some(c))
-                };
-                let without = reference(rest().collect()).0;
+            // whether the clauses at these indexes have no model
+            let mut unsat = |indexes: &[usize]| {
+                let chosen = || indexes.iter().map(|&index| &clauses[index]);
+                let found = reference(chosen().collect()).0;
                 // short of the limit, the search agrees with trying everything
-                if small && without != Found::Limit {
+                if small && found != Found::Limit {
                     assert_eq!(
-                        without == Found::Unsat,
-                        brute(vars, rest(), &order).is_none()
+                        found == Found::Unsat,
+                        brute(vars, chosen(), &order).is_none()
                     );
                 }
-                if without != Found::Unsat {
-                    keep[index] = true;
-                    minimal &= without != Found::Limit;
-                }
-            }
+                // a search that is stopped has not shown that there is none
+                minimal &= found != Found::Limit;
+                found == Found::Unsat
+            };
+            let every: Vec<usize> = (0..clauses.len()).collect();
+            let mut core = find(&mut unsat, &[], false, &every);
+            core.sort_unstable();
             expect.result = "unsat".into();
-            expect.core = Some((0..keep.len()).filter(|&index| keep[index]).collect());
+            expect.core = Some(core);
             expect.minimal = Some(minimal);
         }
     }
@@ -777,8 +799,10 @@ fn package_cases_expect_what_they_say() {
     // install app, app needs lib, and the three clauses ruling each lib out
     assert_eq!(core("no-candidate-is-installable"), [0, 1, 6, 7, 8]);
     assert_eq!(core("empty-clause"), [1]);
-    assert_eq!(core("two-empty-clauses"), [1]);
-    // clauses are tried for removal in order, so the first pair found goes
+    // the first is enough, so the second is not looked among
+    assert_eq!(core("two-empty-clauses"), [0]);
+    // Either pair would do. The second half is looked among first, given
+    // the first, and one clause of it is enough against the pair it meets.
     assert_eq!(core("contradicting-units"), [1, 2]);
 
     let limited = expect_of(&cases, "pigeonhole-4-into-3-core-not-minimal");

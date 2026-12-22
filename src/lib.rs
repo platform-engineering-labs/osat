@@ -47,12 +47,30 @@
 //! with [`Outcome::Limit`] at the point where it would make decision `n + 1`.
 //!
 //! **The core.** When no assignment satisfies the clauses, the result is a set
-//! of clauses that cannot be satisfied together, found like this: start with
-//! every clause; for each clause in the order they were added, search the set
-//! without it, with the same order and limit, and leave the clause out for good
-//! if that search finds no model. A clause stays if the search finds a model.
-//! It also stays if the search hits the limit, and then the core is reported as
-//! not minimal.
+//! of clauses that cannot be satisfied together, with none that could be left
+//! out. It is found by dividing the clauses, so that the work is spent where
+//! the clauses that cannot hold together are.
+//!
+//! *Find*, for clauses that are *given* and clauses to look *among*, which
+//! together have no model, gives the clauses among the second that are needed
+//! for that:
+//!
+//! 1. If the given clauses are checked and a search of them alone, with the
+//!    same order and limit, finds no model, none is needed.
+//! 2. Otherwise, if there is one clause to look among, it is needed.
+//! 3. Otherwise the clauses to look among are split in two where they were
+//!    added: the first half, which has one clause fewer when their number is
+//!    odd, and the rest. *Find* is done for the rest, given the given clauses
+//!    and the first half, and checked. Then it is done for the first half,
+//!    given the given clauses and what the rest was found to need, and checked
+//!    if that is any clause at all. What the two find is needed.
+//!
+//! The core is what *find* gives for every clause, with none given and no
+//! check, in the order the clauses were added.
+//!
+//! A search that hits the limit has not shown that there is no model, and
+//! counts as one that found a model. The core is then reported as not minimal:
+//! it cannot be satisfied, and may hold a clause that could be left out.
 //!
 //! # Example
 //!
@@ -273,29 +291,70 @@ impl Problem {
 
     /// Only called once the whole problem is known to have no model.
     fn core(&self, order: &[Lit], max: Option<u64>) -> Core {
-        let num_vars = self.num_vars as usize;
-        let mut keep = vec![true; self.clauses.len()];
-        let mut minimal = true;
-        for index in 0..self.clauses.len() {
-            keep[index] = false;
-            let rest = self
-                .clauses
-                .iter()
-                .zip(&keep)
-                .filter_map(|(clause, &kept)| kept.then_some(clause));
-            match search::search(num_vars, rest, order, max).0 {
-                search::Found::Unsat => {}
-                search::Found::Sat(_) => keep[index] = true,
-                search::Found::Limit => {
-                    keep[index] = true;
-                    minimal = false;
-                }
+        let mut finder = Finder {
+            problem: self,
+            order,
+            max,
+            minimal: true,
+        };
+        let all: Vec<usize> = (0..self.clauses.len()).collect();
+        let mut clauses = finder.find(&[], false, &all);
+        clauses.sort_unstable();
+        Core {
+            clauses,
+            minimal: finder.minimal,
+        }
+    }
+}
+
+/// Finds a core by dividing the clauses: see "The core" in the rules.
+struct Finder<'a> {
+    problem: &'a Problem,
+    order: &'a [Lit],
+    max: Option<u64>,
+    minimal: bool,
+}
+
+impl Finder<'_> {
+    /// Whether the clauses at `indexes` have no model. A search that is
+    /// stopped at the limit has not shown that.
+    fn unsat(&mut self, indexes: &[usize]) -> bool {
+        let clauses = indexes.iter().map(|&index| &self.problem.clauses[index]);
+        match search::search(
+            self.problem.num_vars as usize,
+            clauses,
+            self.order,
+            self.max,
+        )
+        .0
+        {
+            search::Found::Unsat => true,
+            search::Found::Sat(_) => false,
+            search::Found::Limit => {
+                self.minimal = false;
+                false
             }
         }
-        Core {
-            clauses: (0..keep.len()).filter(|&index| keep[index]).collect(),
-            minimal,
+    }
+
+    /// The clauses of `among` that are needed for `given` and `among` to have
+    /// no model, which they do not. With `check`, `given` is searched first.
+    fn find(&mut self, given: &[usize], check: bool, among: &[usize]) -> Vec<usize> {
+        if check && self.unsat(given) {
+            return Vec::new();
         }
+        if among.len() == 1 {
+            return among.to_vec();
+        }
+        let (first, second) = among.split_at(among.len() / 2);
+        let mut with_first = given.to_vec();
+        with_first.extend_from_slice(first);
+        let from_second = self.find(&with_first, !first.is_empty(), second);
+        let mut with_those = given.to_vec();
+        with_those.extend_from_slice(&from_second);
+        let mut found = self.find(&with_those, !from_second.is_empty(), first);
+        found.extend(from_second);
+        found
     }
 }
 
